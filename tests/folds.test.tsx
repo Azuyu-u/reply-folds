@@ -368,3 +368,29 @@ test('leadTail: a nested item stays with its parent', () => {
   const two = ['- a', '  - a1', '- b', '  - b1'].join('\n')
   expect(leadTail(two)).toEqual({ rest: ['- a', '  - a1'].join('\n'), last: ['- b', '  - b1'].join('\n') })
 })
+
+test('parse: a code block after a fold does not close a fence left open in it', () => {
+  const fold = ['p', '', '<details>', '```', 'code', '</details>', '', 'after']
+  const later = [...fold, '', '```sh', 'ls', '```']
+  const parts = parse(later.join('\n'))
+  expect(parts.map(p => p.kind)).toEqual(['fold', 'text'])
+  expect(parts[0]?.kind === 'fold' && parts[0].body).toBe(['```', 'code'].join('\n'))
+  expect(parts[1]?.kind === 'text' && parts[1].text).toContain('ls')
+  // A later fold after that code block is found too.
+  const twoFolds = [...later, '', 'q', '', '<details>', 'y', '</details>']
+  expect(kinds(twoFolds.join('\n'))).toEqual(['fold', 'text', 'fold'])
+})
+
+test('parse: a closing tag shown as code stays code however many there are', () => {
+  const text = ['p', '', '<details>', '```html', '</details>', '</details>', '```', '</details>', 'after'].join('\n')
+  const parts = parse(text)
+  expect(parts.map(p => p.kind)).toEqual(['fold', 'text'])
+  expect(parts[0]?.kind === 'fold' && parts[0].body).toBe(['```html', '</details>', '</details>', '```'].join('\n'))
+})
+
+test('parse: many indented fence-like lines stay fast', () => {
+  const text = Array.from({ length: 20000 }, () => '    ```js').join('\n')
+  const start = performance.now()
+  parse(text)
+  expect(performance.now() - start).toBeLessThan(1000)
+})

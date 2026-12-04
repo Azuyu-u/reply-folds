@@ -38,10 +38,58 @@ function closes(line: string, open: string): boolean {
   return f !== null && f[0] === open[0] && f.length >= open.length && line.trim() === f
 }
 
+// Per fence character, the longest bare fence from each line to the end: a
+// fence of length n closes at or after line k exactly when the value at k is
+// n or more. Built once per array of lines, so asking line by line stays
+// linear; scanning to the end for each line made long replies quadratic.
+const closerTables = new WeakMap<readonly string[], Record<string, Int32Array>>()
+
+function closerTable(lines: readonly string[]): Record<string, Int32Array> {
+  const known = closerTables.get(lines)
+  if (known !== undefined) return known
+  const backtick = new Int32Array(lines.length + 1)
+  const tilde = new Int32Array(lines.length + 1)
+  for (let k = lines.length - 1; k >= 0; k--) {
+    const l = lines[k] ?? ''
+    const f = fenceOf(l)
+    const n = f !== null && l.trim() === f ? f.length : 0
+    backtick[k] = Math.max(backtick[k + 1] ?? 0, f?.[0] === '`' ? n : 0)
+    tilde[k] = Math.max(tilde[k + 1] ?? 0, f?.[0] === '~' ? n : 0)
+  }
+  const table = { '`': backtick, '~': tilde }
+  closerTables.set(lines, table)
+  return table
+}
+
 // Whether any line from `from` on closes the fence `open`.
 function closedLater(lines: readonly string[], from: number, open: string): boolean {
-  for (let k = from; k < lines.length; k++) if (closes(lines[k] ?? '', open)) return true
-  return false
+  if (from >= lines.length) return false
+  return (closerTable(lines)[open[0] ?? '`']?.[from] ?? 0) >= open.length
+}
+
+// Whether the fence `open`, still open when a fold's closing tag stands at
+// line `i`, runs on past that tag: a code example that shows the tag. It does
+// when a later line closes it and the next fold tag after that line, outside
+// any fence, is a closing tag (the fold's own end). Gives the closing line,
+// or -1 when the fence was left open: the tag then ends it with the fold, and
+// a closer further on belongs to some other code block.
+function fenceRunsTo(lines: readonly string[], i: number, open: string): number {
+  let close = i + 1
+  while (close < lines.length && !closes(lines[close] ?? '', open)) close++
+  if (close >= lines.length) return -1
+  let fence: string | null = null
+  for (let k = close + 1; k < lines.length; k++) {
+    const l = lines[k] ?? ''
+    if (fence !== null) {
+      if (closes(l, fence)) fence = null
+      continue
+    }
+    const m = opensAt(lines, k)
+    if (m !== null) fence = m
+    else if (OPEN.test(l)) return -1
+    else if (CLOSE.test(l)) return close
+  }
+  return -1
 }
 
 // The fence line `k` opens, if any. Indented three spaces at most, it is a
@@ -141,14 +189,19 @@ export function parse(markdown: string): Part[] {
 
     const body: string[] = []
     let inner: string | null = null
+    // The line where the open fence is known to close, once a closing tag
+    // inside it was found to be code; -1 when not yet asked.
+    let innerRunsTo = -1
     let depth = 0
     let isClosed = false
     i = skipSummary(lines, i + 1, body)
     while (i < lines.length) {
       const l = lines[i] ?? ''
       if (inner !== null) {
-        if (closes(l, inner)) inner = null
-        else if (depth === 0 && CLOSE.test(l) && !closedLater(lines, i + 1, inner)) {
+        if (closes(l, inner)) {
+          inner = null
+          innerRunsTo = -1
+        } else if (depth === 0 && CLOSE.test(l) && i > innerRunsTo && (innerRunsTo = fenceRunsTo(lines, i, inner)) === -1) {
           // A fence left open: the fold's closing tag ends it too.
           inner = null
           isClosed = true
