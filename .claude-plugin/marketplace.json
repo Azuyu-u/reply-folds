@@ -1,0 +1,13 @@
+{
+  "name": "reply-folds",
+  "description": "返事の補足を畳む Claude Code の MOD",
+  "owner": {
+    "name": "Azuyu-u"
+  },
+  "plugins": [
+    {
+      "name": "reply-folds",
+      "source": "./"
+    }
+  ]
+}

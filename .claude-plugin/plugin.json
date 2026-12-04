@@ -1,0 +1,9 @@
+{
+  "name": "reply-folds",
+  "version": "0.5.0",
+  "description": "Folds the supplements Claude marks with <details> behind a margin chevron, with a search band above the prompt",
+  "author": {
+    "name": "Azuyu-u"
+  },
+  "types": "./types/index.d.ts"
+}
